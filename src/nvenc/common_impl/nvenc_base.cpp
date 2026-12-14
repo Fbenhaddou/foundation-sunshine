@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 
 #define NVENC_INT_VERSION (NVENCAPI_MAJOR_VERSION * 100 + NVENCAPI_MINOR_VERSION)
@@ -938,9 +939,20 @@ namespace nvenc {
     lock_bitstream.outputBitstream = output_bitstream;
     lock_bitstream.doNotWait = async_event_handle ? 1 : 0;
 
-    if (async_event_handle && !wait_for_async_event(100)) {
-      BOOST_LOG(error) << "NvEnc: frame " << frame_index << " encode wait timeout";
-      return {};
+    if (async_event_handle && !wait_for_async_event(async_wait_soft_timeout_ms)) {
+      // A slow frame is usually transient GPU/VRAM contention (e.g. a game near the VRAM
+      // limit forcing residency paging). The picture is still in flight, so keep waiting
+      // instead of failing: failing tears down and rebuilds the whole encoder, which costs
+      // ~0.5 s of frozen video plus an IDR on every hiccup.
+      const auto wait_start = std::chrono::steady_clock::now();
+      if (!wait_for_async_event(async_wait_hard_timeout_ms)) {
+        BOOST_LOG(error) << "NvEnc: frame " << frame_index << " encode wait timeout (>"
+                         << (async_wait_soft_timeout_ms + async_wait_hard_timeout_ms) << " ms)";
+        return {};
+      }
+      const auto extra_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - wait_start).count();
+      BOOST_LOG(warning) << "NvEnc: frame " << frame_index << " encode was slow ("
+                         << (async_wait_soft_timeout_ms + extra_ms) << " ms); kept the encoder";
     }
 
     if (nvenc_failed(nvenc->nvEncLockBitstream(encoder, &lock_bitstream))) {

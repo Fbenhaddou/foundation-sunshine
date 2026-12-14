@@ -121,6 +121,8 @@ namespace nvenc {
                                                               ///< Should be set in `create_and_register_input_buffer()`.
     void *async_event_handle = nullptr;  ///< (optional) Platform-specific handle of event object event.
     bool async_event_registered = false;  ///< `async_event_handle` is registered with the encoder session (only then it can be unregistered).
+    static constexpr uint32_t async_wait_soft_timeout_ms = 100;  ///< After this a frame is logged as slow.
+    static constexpr uint32_t async_wait_hard_timeout_ms = 900;  ///< Extra wait before the encoder is declared stuck.
                                          ///< Can be set in constructor or `init_library()`, must override `wait_for_async_event()`.
 
   private:

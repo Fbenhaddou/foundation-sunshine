@@ -2324,9 +2324,10 @@ namespace video {
         if (frame_captured) {
           latest_captured_img = img;
           for (auto &capture_ctx : capture_ctxs) {
-            if (perf::frame_rate_collection_epoch()) {
-              perf::record_capture_frame(capture_ctx.config.perf_session_id, disp->frame_rate_source());
-            }
+            // Always record: the stream-health telemetry counter lives in record_capture_frame and must
+            // count even when no frame-rate collection (stats overlay) is active; the perf part
+            // returns early on its own when there is no collection epoch.
+            perf::record_capture_frame(capture_ctx.config.perf_session_id, disp->frame_rate_source());
             capture_ctx.images->raise(captured_frame_t {
               .image = img,
             });
@@ -4470,9 +4471,8 @@ namespace video {
           }
 
           if (frame_captured) {
-            if (perf::frame_rate_collection_epoch()) {
-              perf::record_capture_frame(ctx->config.perf_session_id, disp->frame_rate_source());
-            }
+            // Always record (see the multi-session path): feeds the stream-health "captured" counter.
+            perf::record_capture_frame(ctx->config.perf_session_id, disp->frame_rate_source());
             pipeline_trace = img->pipeline_trace.value_or(platf::frame_pipeline_trace_t {});
             if (!pipeline_trace->capture_ready) {
               pipeline_trace->capture_ready = frame_timestamp;
@@ -4734,6 +4734,24 @@ namespace video {
 
           config.width = compute_aligned_resolution(current_width, initial_scale_x);
           config.height = compute_aligned_resolution(current_height, initial_scale_y);
+
+          // The scale was derived from the first display mode. If that mode was smaller than
+          // the stream (e.g. a game left the virtual display at 1280x720 for a 2560x1600
+          // client), reusing the upscale factor on a larger mode produces an encode size far
+          // above what the client asked for (5120x3556), which the encoder cannot sustain.
+          // Never grow past the negotiated stream size; re-derive the scale from it instead.
+          const bool display_is_portrait = current_height > current_width;
+          const bool negotiated_is_portrait = negotiated_height > negotiated_width;
+          const int max_width = display_is_portrait == negotiated_is_portrait ? negotiated_width : negotiated_height;
+          const int max_height = display_is_portrait == negotiated_is_portrait ? negotiated_height : negotiated_width;
+          if (config.width > max_width || config.height > max_height) {
+            initial_scale_x = static_cast<float>(max_width) / current_width;
+            initial_scale_y = static_cast<float>(max_height) / current_height;
+            config.width = compute_aligned_resolution(current_width, initial_scale_x);
+            config.height = compute_aligned_resolution(current_height, initial_scale_y);
+            BOOST_LOG(info) << "Encoding resolution clamped to the negotiated stream size "
+                            << max_width << "x" << max_height;
+          }
 
           BOOST_LOG(info) << "New encoding resolution: " << config.width << "x" << config.height
                           << " (scale: " << initial_scale_x << "x" << initial_scale_y << ")";
