@@ -718,7 +718,9 @@ namespace platf::ds5 {
           }
         }
         if (fields_changed) {
-          BOOST_LOG(info) << "Native DS5 output fields: pad "sv << global_index << " rgb="sv
+          // Debug only: games that drive adaptive triggers or the light bar change these fields
+          // many times a second (~135k Info lines / 20 MB in a 4 h session).
+          BOOST_LOG(debug) << "Native DS5 output fields: pad "sv << global_index << " rgb="sv
                           << static_cast<unsigned>(changed_fields.rgb[0]) << ',' << static_cast<unsigned>(changed_fields.rgb[1]) << ','
                           << static_cast<unsigned>(changed_fields.rgb[2]) << " left-trigger="sv << std::hex
                           << static_cast<unsigned>(changed_fields.left_trigger[0]) << std::dec << '/' << static_cast<unsigned>(changed_fields.left_trigger[1]) << '/'
